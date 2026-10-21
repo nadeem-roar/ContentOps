@@ -7,6 +7,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    // supabase/tests skip themselves unless TEST_DATABASE_URL is set (npm run test:db).
+    include: ['src/**/*.test.ts', 'supabase/tests/**/*.test.ts'],
   },
 });

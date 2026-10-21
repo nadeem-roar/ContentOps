@@ -1,48 +1,21 @@
-export type UserRole =
-  | 'admin'
-  | 'manager'
-  | 'strategist'
-  | 'copywriter'
-  | 'designer'
-  | 'scheduler'
-  | 'viewer';
+// Hand-written to match supabase/migrations. Replace with `npm run db:types` output once
+// the schema is applied to the project.
 
-export type StageType =
-  | 'backlog'
-  | 'brief'
-  | 'production'
-  | 'review'
-  | 'approved'
-  | 'scheduled'
-  | 'published'
-  | 'archived';
+export type UserRole = 'director' | 'creative';
 
-export type CampaignStatus = 'draft' | 'active' | 'paused' | 'completed' | 'archived';
+export type ItemStatus =
+  | 'planned'
+  | 'drafting'
+  | 'your_review'
+  | 'in_production'
+  | 'ready'
+  | 'live'
+  | 'blocked'
+  | 'cancelled';
 
-export type ContentChannel =
-  | 'instagram'
-  | 'facebook'
-  | 'linkedin'
-  | 'tiktok'
-  | 'youtube'
-  | 'x'
-  | 'blog'
-  | 'email'
-  | 'other';
+export type ReviewKind = 'copy' | 'creative';
 
-export type ContentFormat =
-  | 'static'
-  | 'carousel'
-  | 'reel'
-  | 'story'
-  | 'video'
-  | 'article'
-  | 'email'
-  | 'other';
-
-export type PriorityLevel = 'low' | 'normal' | 'high' | 'urgent';
-
-export type AssetKind = 'working' | 'final';
+export type ApprovalDecision = 'approved' | 'changes_requested';
 
 export interface Profile {
   id: string;
@@ -50,116 +23,97 @@ export interface Profile {
   full_name: string | null;
   avatar_url: string | null;
   role: UserRole;
-  is_active: boolean;
-}
-
-export interface Client {
-  id: string;
-  name: string;
-  slug: string;
-  brand_color: string | null;
+  slack_user_id: string | null;
   drive_folder_id: string | null;
-  notes: string | null;
-  is_archived: boolean;
+  active: boolean;
 }
 
-export interface Campaign {
+export interface Pillar {
   id: string;
-  client_id: string;
   name: string;
-  objective: string | null;
-  brief: CampaignBrief;
-  status: CampaignStatus;
-  start_date: string | null;
-  end_date: string | null;
-  owner_id: string | null;
-  drive_folder_id: string | null;
+  audience: 'clients' | 'creators';
+  sub_type: string | null;
+  cadence: string | null;
+  skills: string[];
+  active: boolean;
 }
 
-export interface CampaignBrief {
-  audience?: string;
-  key_message?: string;
-  pillars?: string[];
-  channels?: ContentChannel[];
-  deliverables?: { format: ContentFormat; channel: ContentChannel; quantity: number }[];
-  success_metrics?: string[];
-  mandatories?: string;
-}
-
-export interface BoardColumn {
-  id: string;
-  key: string;
-  name: string;
-  stage: StageType;
-  position: number;
-  wip_limit: number | null;
-  default_role: UserRole | null;
-}
+/** {klaviyo_template, klaviyo_campaign, postiz_post, canva, live_url, scheduled_at} */
+export type ItemLinks = Partial<
+  Record<'klaviyo_template' | 'klaviyo_campaign' | 'postiz_post' | 'canva' | 'live_url' | 'scheduled_at', string>
+>;
 
 export interface ContentItem {
   id: string;
-  campaign_id: string | null;
-  client_id: string;
   title: string;
-  hook: string | null;
-  caption: string | null;
-  channel: ContentChannel;
-  format: ContentFormat;
-  column_id: string;
-  position: number;
+  pillar_id: string | null;
+  campaign_tag: string | null;
+  format: string;
+  channels: string[];
+  publish_at: string | null;
+  delivery_due: string | null;
+  recurring_item_id: string | null;
   assignee_id: string | null;
-  created_by: string | null;
-  priority: PriorityLevel;
-  due_date: string | null;
-  scheduled_for: string | null;
-  published_at: string | null;
-  approved_at: string | null;
-  approved_by: string | null;
+  status: ItemStatus;
+  review_kind: ReviewKind | null;
+  blocked_reason: string | null;
+  brief: string | null;
+  approved_copy: string | null;
+  approved_meta: Record<string, unknown> | null;
+  approved_version_id: string | null;
   drive_folder_id: string | null;
-  archived_at: string | null;
+  links: ItemLinks;
+  source_sheet_ref: Record<string, unknown> | null;
+  position: number;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 }
 
-export interface ContentAsset {
+export interface CriticFlag {
+  code: string;
+  message: string;
+}
+
+export interface ContentVersion {
   id: string;
-  content_item_id: string;
-  kind: AssetKind;
+  item_id: string;
+  copy: string | null;
+  meta: Record<string, unknown>;
+  brief: string | null;
+  flags: CriticFlag[];
+  author_operator: boolean;
+  author_id: string | null;
+  created_at: string;
+}
+
+export interface Asset {
+  id: string;
+  item_id: string;
   version: number;
+  drive_file_id: string | null;
   file_name: string;
-  mime_type: string | null;
-  byte_size: number | null;
-  /** Creatives live only in Drive; this is the single source of the bytes. */
-  drive_file_id: string;
-  drive_url: string | null;
-  /** Working/ until approved, Final/ afterwards. */
+  mime: string | null;
+  size_bytes: number | null;
+  web_view_link: string | null;
+  thumbnail_link: string | null;
+  uploaded_by: string | null;
+  is_final: boolean;
   drive_parent_id: string | null;
-  /** Set once the file has been moved into Final/ and renamed to the convention. */
   filed_at: string | null;
   filing_error: string | null;
   filing_attempts: number;
-  uploaded_by: string | null;
   created_at: string;
 }
 
-export interface Comment {
-  id: string;
-  content_item_id: string;
-  parent_id: string | null;
-  author_id: string;
-  body: string;
-  asset_id: string | null;
-  resolved_at: string | null;
-  resolved_by: string | null;
-  created_at: string;
-}
-
-/** A card as the board renders it, with the joins the UI needs. */
-export interface BoardCard extends ContentItem {
-  client: Pick<Client, 'id' | 'name' | 'slug' | 'brand_color'> | null;
-  campaign: Pick<Campaign, 'id' | 'name'> | null;
-  assignee: Pick<Profile, 'id' | 'full_name' | 'avatar_url'> | null;
+/** A row of the item_cards view. */
+export interface ItemCard extends ContentItem {
+  assignee_name: string | null;
+  assignee_avatar_url: string | null;
+  pillar_name: string | null;
   asset_count: number;
-  unresolved_comment_count: number;
-  latest_asset: Pick<ContentAsset, 'id' | 'drive_file_id' | 'mime_type' | 'version'> | null;
+  latest_asset_version: number | null;
+  has_unfiled_final: boolean | null;
+  open_comment_count: number;
+  latest_flags: CriticFlag[];
 }

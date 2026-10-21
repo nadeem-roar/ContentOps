@@ -3,42 +3,32 @@
 import Link from 'next/link';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { CalendarClock, CloudUpload, ImageIcon, MessageSquare } from 'lucide-react';
-import { format, isPast, parseISO } from 'date-fns';
+import { CalendarClock, CloudUpload, Flag, ImageIcon, MessageSquare } from 'lucide-react';
+import { format, parseISO } from 'date-fns';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
+import { SYDNEY, todayIn } from '@/lib/dates';
 import { cn } from '@/lib/utils';
-import type { ContentItem } from '@/lib/types';
+import type { ItemCard } from '@/lib/types';
 
-/** Shape returned by the board_cards view. */
-export interface BoardCardRow extends ContentItem {
-  client_name: string;
-  client_slug: string;
-  client_brand_color: string | null;
-  campaign_name: string | null;
-  assignee_name: string | null;
-  assignee_avatar_url: string | null;
-  asset_count: number;
-  unresolved_comment_count: number;
-  latest_asset_version: number | null;
-  has_unfiled_final: boolean | null;
-}
+const DONE = new Set(['ready', 'live', 'cancelled']);
 
-const PRIORITY_STYLES: Record<string, string> = {
-  urgent: 'bg-destructive',
-  high: 'bg-amber-500',
-  normal: 'bg-transparent',
-  low: 'bg-transparent',
-};
-
-export function CardTile({ card, isOverlay }: { card: BoardCardRow; isOverlay?: boolean }) {
+export function CardTile({
+  item,
+  isOverlay,
+  draggable = false,
+}: {
+  item: ItemCard;
+  isOverlay?: boolean;
+  draggable?: boolean;
+}) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: card.id,
-    disabled: isOverlay,
+    id: item.id,
+    disabled: isOverlay || !draggable,
   });
 
   const overdue =
-    card.due_date !== null && isPast(parseISO(card.due_date)) && card.published_at === null;
+    item.delivery_due !== null && item.delivery_due < todayIn(SYDNEY) && !DONE.has(item.status);
 
   return (
     <div
@@ -47,91 +37,90 @@ export function CardTile({ card, isOverlay }: { card: BoardCardRow; isOverlay?: 
       {...attributes}
       {...listeners}
       className={cn(
-        'group relative cursor-grab rounded-lg border bg-card p-3 shadow-sm transition-shadow hover:shadow-md active:cursor-grabbing',
+        'group relative rounded-lg border bg-card p-3 shadow-sm transition-shadow hover:shadow-md',
+        draggable && 'cursor-grab active:cursor-grabbing',
         isDragging && !isOverlay && 'opacity-40',
         isOverlay && 'rotate-2 shadow-lg',
       )}
     >
-      {card.priority === 'urgent' || card.priority === 'high' ? (
-        <span
-          className={cn(
-            'absolute left-0 top-3 h-6 w-1 rounded-r',
-            PRIORITY_STYLES[card.priority],
-          )}
-          aria-label={`${card.priority} priority`}
-        />
-      ) : null}
-
       <div className="flex items-start justify-between gap-2">
         <Link
-          href={`/board/${card.id}`}
+          href={`/items/${item.id}`}
           className="text-sm font-medium leading-snug hover:underline"
           onClick={(e) => e.stopPropagation()}
         >
-          {card.title}
+          {item.title}
         </Link>
-        {card.assignee_id ? (
-          <Avatar name={card.assignee_name} src={card.assignee_avatar_url} />
+        {item.assignee_id ? (
+          <Avatar name={item.assignee_name} src={item.assignee_avatar_url} />
         ) : (
           <span className="rounded-full border border-dashed px-1.5 py-0.5 text-[10px] text-muted-foreground">
-            unassigned
+            Claude
           </span>
         )}
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <Badge
-          variant="outline"
-          className="gap-1"
-          style={
-            card.client_brand_color
-              ? { borderColor: card.client_brand_color, color: card.client_brand_color }
-              : undefined
-          }
-        >
-          {card.client_name}
-        </Badge>
-        <Badge variant="secondary">{card.channel}</Badge>
-        <Badge variant="secondary">{card.format}</Badge>
+        {item.review_kind ? (
+          <Badge variant="warning">{item.review_kind === 'copy' ? 'copy review' : 'creative review'}</Badge>
+        ) : null}
+        {item.channels.map((channel) => (
+          <Badge key={channel} variant="secondary">
+            {channel}
+          </Badge>
+        ))}
+        <Badge variant="secondary">{item.format}</Badge>
       </div>
 
-      {card.campaign_name ? (
-        <p className="mt-2 truncate text-xs text-muted-foreground">{card.campaign_name}</p>
+      {item.pillar_name || item.campaign_tag ? (
+        <p className="mt-2 truncate text-xs text-muted-foreground">
+          {[item.pillar_name, item.campaign_tag].filter(Boolean).join(' · ')}
+        </p>
+      ) : null}
+
+      {item.status === 'blocked' && item.blocked_reason ? (
+        <p className="mt-2 text-xs text-destructive">{item.blocked_reason}</p>
       ) : null}
 
       <div className="mt-3 flex items-center gap-3 text-xs text-muted-foreground">
-        {card.asset_count > 0 ? (
-          <span className="flex items-center gap-1" title={`${card.asset_count} creatives`}>
-            <ImageIcon className="h-3.5 w-3.5" />
-            v{card.latest_asset_version}
-          </span>
-        ) : null}
-
-        {card.unresolved_comment_count > 0 ? (
+        {item.latest_flags.length > 0 ? (
           <span
-            className="flex items-center gap-1"
-            title={`${card.unresolved_comment_count} open comments`}
+            className="flex items-center gap-1 text-amber-600"
+            title={item.latest_flags.map((f) => f.message).join('\n')}
           >
-            <MessageSquare className="h-3.5 w-3.5" />
-            {card.unresolved_comment_count}
+            <Flag className="h-3.5 w-3.5" />
+            {item.latest_flags.length}
           </span>
         ) : null}
 
-        {card.has_unfiled_final ? (
-          <span className="flex items-center gap-1 text-amber-600" title="Waiting to be filed into Drive">
+        {item.asset_count > 0 ? (
+          <span className="flex items-center gap-1" title={`${item.asset_count} creatives`}>
+            <ImageIcon className="h-3.5 w-3.5" />v{item.latest_asset_version}
+          </span>
+        ) : null}
+
+        {item.open_comment_count > 0 ? (
+          <span className="flex items-center gap-1" title={`${item.open_comment_count} open comments`}>
+            <MessageSquare className="h-3.5 w-3.5" />
+            {item.open_comment_count}
+          </span>
+        ) : null}
+
+        {item.has_unfiled_final ? (
+          <span className="flex items-center gap-1 text-amber-600" title="Moving to Final/ in Drive">
             <CloudUpload className="h-3.5 w-3.5" />
             filing
           </span>
         ) : null}
 
-        {card.scheduled_for ? (
+        {item.delivery_due && !DONE.has(item.status) ? (
+          <span className={cn('ml-auto', overdue && 'font-medium text-destructive')}>
+            due {format(parseISO(item.delivery_due), 'd MMM')}
+          </span>
+        ) : item.publish_at ? (
           <span className="ml-auto flex items-center gap-1">
             <CalendarClock className="h-3.5 w-3.5" />
-            {format(parseISO(card.scheduled_for), 'd MMM HH:mm')}
-          </span>
-        ) : card.due_date ? (
-          <span className={cn('ml-auto', overdue && 'font-medium text-destructive')}>
-            due {format(parseISO(card.due_date), 'd MMM')}
+            {format(parseISO(item.publish_at), 'd MMM')}
           </span>
         ) : null}
       </div>

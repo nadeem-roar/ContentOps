@@ -7,7 +7,7 @@ export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
 
 /**
- * Files approved creatives into their campaign's Final folder in Drive.
+ * Files approved creatives into their item's Final folder in Drive.
  *
  * Runs on a schedule and is also safe to trigger by hand, so the usual experience is
  * "approve, and it is filed within the minute" while the timer catches anything that
@@ -34,5 +34,5 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// Both Vercel Cron and Roar scheduled jobs issue GET.
+// Roar scheduled jobs issue GET.
 export const GET = POST;

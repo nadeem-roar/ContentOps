@@ -15,7 +15,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     supabase.rpc('my_unread_count'),
   ]);
 
-  if (!profile?.is_active) redirect('/auth/error?reason=deactivated');
+  // The callback checks the allow-list at sign-in; this catches someone deactivated since.
+  if (!profile?.active) redirect('/auth/error?reason=not_allowed');
 
   return (
     <div className="flex min-h-screen flex-col">

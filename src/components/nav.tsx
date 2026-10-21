@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Building2, CalendarDays, Inbox, LayoutGrid, Megaphone, LogOut } from 'lucide-react';
+import { CalendarDays, Inbox, LayoutGrid, LogOut } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -12,8 +12,6 @@ import type { Profile } from '@/lib/types';
 const LINKS = [
   { href: '/board', label: 'Board', icon: LayoutGrid },
   { href: '/calendar', label: 'Calendar', icon: CalendarDays },
-  { href: '/campaigns', label: 'Campaigns', icon: Megaphone },
-  { href: '/clients', label: 'Clients', icon: Building2 },
   { href: '/inbox', label: 'Inbox', icon: Inbox },
 ] as const;
 
@@ -31,10 +29,10 @@ export function Nav({ profile, unreadCount }: { profile: Profile; unreadCount: n
     <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
       <div className="flex h-14 items-center gap-6 px-4">
         <Link href="/board" className="text-sm font-semibold tracking-tight">
-          ContentOps
+          Kurama
         </Link>
 
-        <nav className="flex items-center gap-1">
+        <nav className="flex items-center gap-1 overflow-x-auto">
           {LINKS.map(({ href, label, icon: Icon }) => {
             const active = pathname.startsWith(href);
             return (
@@ -49,7 +47,7 @@ export function Nav({ profile, unreadCount }: { profile: Profile; unreadCount: n
                 )}
               >
                 <Icon className="h-4 w-4" aria-hidden />
-                {label}
+                <span className="hidden sm:inline">{label}</span>
                 {href === '/inbox' && unreadCount > 0 ? (
                   <span
                     className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground"

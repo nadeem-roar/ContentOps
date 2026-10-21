@@ -17,24 +17,52 @@ import {
   startOfWeek,
 } from 'date-fns';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { scheduleCard } from '@/app/actions/board';
-import type { BoardCardRow } from '@/components/board/card-tile';
+import { setPublishAt } from '@/app/actions/board';
+import { SYDNEY, todayIn, zonedTimeToIso } from '@/lib/dates';
+import type { ItemCard } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-/** Default publish slot when someone drops a card on a day without picking a time. */
-const DEFAULT_HOUR = 9;
+/** Default publish slot (Sydney) when Nads drops an item on a day without picking a time. */
+const DEFAULT_TIME = '09:00';
+
+/** One colour per channel, so the month reads at a glance. */
+const CHANNEL_COLOURS: Record<string, string> = {
+  instagram: '#d6249f',
+  facebook: '#1877f2',
+  linkedin: '#0a66c2',
+  tiktok: '#111111',
+  youtube: '#ff0000',
+  email: '#0f9d58',
+};
+
+function channelColour(item: ItemCard): string {
+  return CHANNEL_COLOURS[item.channels[0] ?? ''] ?? 'hsl(var(--border))';
+}
+
+/** The Sydney calendar day an instant falls on. Publish times are Sydney times. */
+function sydneyDay(iso: string): string {
+  return todayIn(SYDNEY, parseISO(iso));
+}
+
+function sydneyTime(iso: string): string {
+  return new Intl.DateTimeFormat('en-AU', { timeZone: SYDNEY, hour: 'numeric', minute: '2-digit' }).format(
+    parseISO(iso),
+  );
+}
 
 export function CalendarGrid({
   monthStart,
   scheduled,
   unscheduled,
+  canReschedule,
 }: {
   monthStart: string;
-  scheduled: BoardCardRow[];
-  unscheduled: BoardCardRow[];
+  scheduled: ItemCard[];
+  unscheduled: ItemCard[];
+  canReschedule: boolean;
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -59,10 +87,10 @@ export function CalendarGrid({
   );
 
   const byDay = useMemo(() => {
-    const map = new Map<string, BoardCardRow[]>();
+    const map = new Map<string, ItemCard[]>();
     for (const card of scheduled) {
-      if (!card.scheduled_for) continue;
-      const key = format(parseISO(card.scheduled_for), 'yyyy-MM-dd');
+      if (!card.publish_at) continue;
+      const key = sydneyDay(card.publish_at);
       map.set(key, [...(map.get(key) ?? []), card]);
     }
     return map;
@@ -74,18 +102,15 @@ export function CalendarGrid({
 
   /** Place the selected card on a day. Clicking a day with nothing selected does nothing. */
   function placeOnDay(day: Date) {
-    if (!selected) return;
-
-    const slot = new Date(day);
-    slot.setHours(DEFAULT_HOUR, 0, 0, 0);
+    if (!selected || !canReschedule) return;
 
     startTransition(async () => {
-      const result = await scheduleCard({
-        cardId: selected,
-        scheduledFor: slot.toISOString(),
+      const result = await setPublishAt({
+        itemId: selected,
+        publishAt: zonedTimeToIso(`${format(day, 'yyyy-MM-dd')}T${DEFAULT_TIME}`, SYDNEY),
       });
 
-      if (!result.ok) setError(result.error ?? 'Could not schedule that card.');
+      if (!result.ok) setError(result.error ?? 'Could not set that date.');
       else setError(null);
 
       setSelected(null);
@@ -108,7 +133,7 @@ export function CalendarGrid({
           </div>
           {selected ? (
             <p className="ml-2 text-sm text-muted-foreground">
-              Pick a day to schedule it.{' '}
+              Pick a day to publish it (9am Sydney).{' '}
               <button className="underline" onClick={() => setSelected(null)}>
                 Cancel
               </button>
@@ -154,14 +179,14 @@ export function CalendarGrid({
                   {cards.map((card) => (
                     <Link
                       key={card.id}
-                      href={`/board/${card.id}`}
+                      href={`/items/${card.id}`}
                       onClick={(e) => e.stopPropagation()}
-                      className="block truncate rounded border-l-2 bg-card px-1.5 py-1 text-[11px] leading-tight shadow-sm hover:bg-accent"
-                      style={{ borderLeftColor: card.client_brand_color ?? 'hsl(var(--border))' }}
-                      title={`${card.client_name} · ${card.title}`}
+                      className="block truncate rounded border-l-4 bg-card px-1.5 py-1 text-[11px] leading-tight shadow-sm hover:bg-accent"
+                      style={{ borderLeftColor: channelColour(card) }}
+                      title={`${card.channels.join(', ')} · ${card.title}`}
                     >
                       <span className="text-muted-foreground">
-                        {card.scheduled_for ? format(parseISO(card.scheduled_for), 'HH:mm') : ''}
+                        {card.publish_at ? sydneyTime(card.publish_at) : ''}
                       </span>{' '}
                       {card.title}
                     </Link>
@@ -173,11 +198,11 @@ export function CalendarGrid({
         </div>
       </div>
 
-      <aside className="flex w-72 shrink-0 flex-col border-l">
+      <aside className="hidden w-72 shrink-0 flex-col border-l md:flex">
         <header className="border-b px-3 py-2.5">
-          <h2 className="text-sm font-semibold">Approved, unscheduled</h2>
+          <h2 className="text-sm font-semibold">No publish date</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Ready to go out. Select one, then click a day.
+            {canReschedule ? 'Select one, then click a day.' : 'Waiting for Nads to date these.'}
           </p>
         </header>
 
@@ -185,7 +210,7 @@ export function CalendarGrid({
           {unscheduled.map((card) => (
             <button
               key={card.id}
-              onClick={() => setSelected(selected === card.id ? null : card.id)}
+              onClick={() => canReschedule && setSelected(selected === card.id ? null : card.id)}
               className={cn(
                 'w-full rounded-lg border bg-card p-2 text-left text-xs shadow-sm transition-colors hover:bg-accent',
                 selected === card.id && 'ring-2 ring-primary',
@@ -193,14 +218,14 @@ export function CalendarGrid({
             >
               <p className="font-medium leading-snug">{card.title}</p>
               <p className="mt-1 text-muted-foreground">
-                {card.client_name} · {card.channel}
+                {card.channels.join(', ') || card.format}
               </p>
             </button>
           ))}
 
           {unscheduled.length === 0 ? (
             <p className="p-4 text-center text-xs text-muted-foreground">
-              Nothing waiting. The queue is clear.
+              Everything has a date.
             </p>
           ) : null}
         </div>

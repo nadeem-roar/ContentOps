@@ -13,55 +13,54 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { moveCard } from '@/app/actions/board';
-import type { BoardColumn } from '@/lib/types';
+import { moveItem } from '@/app/actions/board';
+import { BOARD_STAGES, canDrag } from '@/lib/pipeline';
+import type { ItemCard, ItemStatus, Pillar, Profile } from '@/lib/types';
 import { Column } from './column';
-import { CardTile, type BoardCardRow } from './card-tile';
+import { CardTile } from './card-tile';
 import { BoardFilters } from './filters';
-import { NewCardDialog } from './new-card-dialog';
+import { NewItemDialog } from './new-item-dialog';
 import { Alert } from './alert';
 
 interface BoardProps {
-  columns: BoardColumn[];
-  cards: BoardCardRow[];
-  clients: { id: string; name: string; slug: string }[];
-  campaigns: { id: string; name: string; client_id: string }[];
-  activeFilters: { client?: string; campaign?: string; mine?: string };
+  items: ItemCard[];
+  people: Profile[];
+  pillars: Pillar[];
+  isDirector: boolean;
+  activeFilters: { mine?: string; person?: string };
 }
 
-export function Board({ columns, cards, clients, campaigns, activeFilters }: BoardProps) {
+const STATUS_IDS = new Set<string>(BOARD_STAGES.map((s) => s.status));
+
+export function Board({ items, people, pillars, isDirector, activeFilters }: BoardProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [, startTransition] = useTransition();
 
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [blockers, setBlockers] = useState<string[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
 
-  // Optimistic: the card jumps immediately, and snaps back if a rule refuses the move.
-  const [optimisticCards, applyOptimistic] = useOptimistic(
-    cards,
-    (state: BoardCardRow[], move: { cardId: string; toColumnId: string; position: number }) =>
-      state.map((c) =>
-        c.id === move.cardId ? { ...c, column_id: move.toColumnId, position: move.position } : c,
-      ),
+  // Optimistic: the card jumps immediately, and snaps back if the move is refused.
+  const [optimisticItems, applyOptimistic] = useOptimistic(
+    items,
+    (state: ItemCard[], move: { itemId: string; status: ItemStatus; position: number }) =>
+      state.map((c) => (c.id === move.itemId ? { ...c, status: move.status, position: move.position } : c)),
   );
 
   const sensors = useSensors(
-    // A small threshold so a click to open a card is not read as a drag.
+    // A small threshold so a click to open an item is not read as a drag.
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
   );
 
-  const byColumn = useMemo(() => {
-    const map = new Map<string, BoardCardRow[]>();
-    for (const column of columns) map.set(column.id, []);
-    for (const card of optimisticCards) {
-      map.get(card.column_id)?.push(card);
-    }
+  const byStatus = useMemo(() => {
+    const map = new Map<ItemStatus, ItemCard[]>();
+    for (const stage of BOARD_STAGES) map.set(stage.status, []);
+    for (const item of optimisticItems) map.get(item.status)?.push(item);
     for (const list of map.values()) list.sort((a, b) => a.position - b.position);
     return map;
-  }, [columns, optimisticCards]);
+  }, [optimisticItems]);
 
-  const draggingCard = optimisticCards.find((c) => c.id === draggingId) ?? null;
+  const draggingItem = optimisticItems.find((c) => c.id === draggingId) ?? null;
 
   function handleDragStart(event: DragStartEvent) {
     setDraggingId(String(event.active.id));
@@ -73,24 +72,37 @@ export function Board({ columns, cards, clients, campaigns, activeFilters }: Boa
     const { active, over } = event;
     if (!over) return;
 
-    const cardId = String(active.id);
-    const card = optimisticCards.find((c) => c.id === cardId);
-    if (!card) return;
+    const itemId = String(active.id);
+    const item = optimisticItems.find((c) => c.id === itemId);
+    if (!item) return;
 
     // Dropping on a column drops at the end; dropping on a card inserts above it.
     const overId = String(over.id);
-    const overColumn = columns.find((c) => c.id === overId);
-    const overCard = optimisticCards.find((c) => c.id === overId);
-    const toColumnId = overColumn?.id ?? overCard?.column_id;
-    if (!toColumnId) return;
+    const overItem = optimisticItems.find((c) => c.id === overId);
+    const toStatus = (STATUS_IDS.has(overId) ? overId : overItem?.status) as ItemStatus | undefined;
+    if (!toStatus) return;
 
-    const target = (byColumn.get(toColumnId) ?? []).filter((c) => c.id !== cardId);
+    if (!canDrag(item.status, toStatus)) {
+      setProblem(
+        toStatus === 'your_review'
+          ? 'Items reach Your review when a draft is saved or a creative is uploaded.'
+          : 'Approve it or request changes on the item to move it on.',
+      );
+      return;
+    }
 
+    let blockedReason: string | undefined;
+    if (toStatus === 'blocked' && item.status !== 'blocked') {
+      blockedReason = window.prompt('What’s it blocked on?')?.trim();
+      if (!blockedReason) return;
+    }
+
+    const target = (byStatus.get(toStatus) ?? []).filter((c) => c.id !== itemId);
     let before: number | null;
     let after: number | null;
 
-    if (overCard && !overColumn) {
-      const index = target.findIndex((c) => c.id === overCard.id);
+    if (overItem && !STATUS_IDS.has(overId)) {
+      const index = target.findIndex((c) => c.id === overItem.id);
       before = index > 0 ? target[index - 1].position : null;
       after = target[index]?.position ?? null;
     } else {
@@ -98,7 +110,7 @@ export function Board({ columns, cards, clients, campaigns, activeFilters }: Boa
       after = null;
     }
 
-    if (toColumnId === card.column_id && before === null && after === null) return;
+    if (toStatus === item.status && before === null && after === null) return;
 
     const nextPosition =
       before === null && after === null
@@ -110,21 +122,19 @@ export function Board({ columns, cards, clients, campaigns, activeFilters }: Boa
             : (before + after) / 2;
 
     startTransition(async () => {
-      applyOptimistic({ cardId, toColumnId, position: nextPosition });
+      applyOptimistic({ itemId, status: toStatus, position: nextPosition });
 
-      const result = await moveCard({
-        cardId,
-        toColumnId,
+      const result = await moveItem({
+        itemId,
+        toStatus,
         beforePosition: before,
         afterPosition: after,
+        blockedReason,
       });
 
-      if (!result.ok) {
-        setBlockers(result.blockers ?? [result.error ?? 'That move was refused.']);
-      }
+      if (!result.ok) setProblem(result.error ?? 'That move was refused.');
 
-      // Re-read either way: on success to pick up automation side effects
-      // (assignee, due date), on failure to undo the optimistic jump.
+      // Re-read either way: on failure to undo the optimistic jump.
       router.refresh();
     });
   }
@@ -136,48 +146,47 @@ export function Board({ columns, cards, clients, campaigns, activeFilters }: Boa
     router.push(`/board?${params.toString()}`);
   }
 
+  const columns = BOARD_STAGES.map((stage) => (
+    <SortableContext
+      key={stage.status}
+      items={(byStatus.get(stage.status) ?? []).map((c) => c.id)}
+      strategy={verticalListSortingStrategy}
+    >
+      <Column
+        status={stage.status}
+        label={stage.label}
+        items={byStatus.get(stage.status) ?? []}
+        draggable={isDirector}
+      />
+    </SortableContext>
+  ));
+
   return (
     <div className="flex h-[calc(100vh-3.5rem)] flex-col">
       <BoardFilters
-        clients={clients}
+        people={people}
         active={activeFilters}
         onChange={setFilter}
-        action={<NewCardDialog clients={clients} campaigns={campaigns} />}
+        action={isDirector ? <NewItemDialog people={people} pillars={pillars} /> : null}
       />
 
-      {blockers ? (
-        <Alert
-          title={blockers.length > 1 ? 'That move was refused' : 'Not so fast'}
-          messages={blockers}
-          onDismiss={() => setBlockers(null)}
-        />
+      {problem ? (
+        <Alert title="Not moved" messages={[problem]} onDismiss={() => setProblem(null)} />
       ) : null}
 
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCorners}
-        onDragStart={handleDragStart}
-        onDragEnd={handleDragEnd}
-      >
-        <div className="flex flex-1 gap-4 overflow-x-auto p-4">
-          {columns.map((column) => {
-            const columnCards = byColumn.get(column.id) ?? [];
-            return (
-              <SortableContext
-                key={column.id}
-                items={columnCards.map((c) => c.id)}
-                strategy={verticalListSortingStrategy}
-              >
-                <Column column={column} cards={columnCards} />
-              </SortableContext>
-            );
-          })}
-        </div>
-
-        <DragOverlay>
-          {draggingCard ? <CardTile card={draggingCard} isOverlay /> : null}
-        </DragOverlay>
-      </DndContext>
+      {isDirector ? (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+        >
+          <div className="flex flex-1 gap-4 overflow-x-auto p-4">{columns}</div>
+          <DragOverlay>{draggingItem ? <CardTile item={draggingItem} isOverlay /> : null}</DragOverlay>
+        </DndContext>
+      ) : (
+        <div className="flex flex-1 gap-4 overflow-x-auto p-4">{columns}</div>
+      )}
     </div>
   );
 }

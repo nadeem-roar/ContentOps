@@ -2,7 +2,9 @@ import { Readable, Transform } from 'node:stream';
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
-import { ensureCampaignFolders, uploadFile } from '@/lib/drive/client';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { uploadFile } from '@/lib/drive/client';
+import { ensureItemFolders } from '@/lib/drive/items';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -20,8 +22,6 @@ const ALLOWED_TYPES = new Set([
   'video/quicktime',
   'application/pdf',
 ]);
-
-const UPLOAD_ROLES = ['admin', 'manager', 'strategist', 'designer'];
 
 /**
  * Caps what actually reaches Drive, and counts it.
@@ -52,7 +52,8 @@ function limitBytes(source: NodeJS.ReadableStream, max: number) {
 }
 
 /**
- * Uploads a creative straight into the campaign's Working/ folder in Drive.
+ * Uploads a creative straight into the item's Drafts/ folder in Drive. The database
+ * trigger then sends an item that is In production to Your review (creative).
  *
  * The file arrives as the raw request body rather than multipart form data, and is piped
  * to Drive without being buffered. That is deliberate: a Server Action would have to hold
@@ -104,57 +105,41 @@ export async function POST(request: NextRequest) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Not signed in.' }, { status: 401 });
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role, is_active')
-    .eq('id', user.id)
-    .single();
-
-  if (!profile?.is_active || !UPLOAD_ROLES.includes(profile.role)) {
-    return NextResponse.json({ error: 'You cannot upload creatives.' }, { status: 403 });
-  }
-
-  // RLS keeps this honest: a card the caller cannot read comes back empty.
-  const { data: card } = await supabase
-    .from('content_items')
-    .select('id, client:clients ( name ), campaign:campaigns ( name )')
-    .eq('id', params.data.cardId)
-    .single();
-
-  const item = card as any;
-  if (!item?.client?.name) {
-    return NextResponse.json({ error: 'Card not found.' }, { status: 404 });
+  // Nads, or the item's assignee. Checked before anything reaches Drive; RLS on the
+  // insert below enforces the same rule.
+  const { data: allowed } = await supabase.rpc('is_my_item', { p_item_id: params.data.cardId });
+  if (allowed !== true) {
+    return NextResponse.json(
+      { error: 'Only the person this item is assigned to can upload to it.' },
+      { status: 403 },
+    );
   }
 
   const counted = limitBytes(Readable.fromWeb(request.body as any), MAX_BYTES);
 
   try {
-    const { workingFolderId } = await ensureCampaignFolders(
-      item.client.name,
-      item.campaign?.name ?? null,
-    );
+    const { draftsFolderId } = await ensureItemFolders(createAdminClient(), params.data.cardId);
 
     const uploaded = await uploadFile({
       name: params.data.fileName,
       mimeType,
-      parentId: workingFolderId,
+      parentId: draftsFolderId,
       body: counted.stream,
     });
 
-    const { error } = await supabase.from('content_assets').insert({
-      content_item_id: params.data.cardId,
+    const { error } = await supabase.from('assets').insert({
+      item_id: params.data.cardId,
       file_name: params.data.fileName,
-      mime_type: mimeType,
-      byte_size: counted.state.bytes || null,
+      mime: mimeType,
+      size_bytes: counted.state.bytes || null,
       drive_file_id: uploaded.fileId,
-      drive_url: uploaded.webViewLink,
-      drive_parent_id: workingFolderId,
+      web_view_link: uploaded.webViewLink,
+      drive_parent_id: draftsFolderId,
       uploaded_by: user.id,
-      kind: 'working',
     });
 
     if (error) {
-      // The row failed but the file is in Drive. Leave it: an orphan in Working/ is
+      // The row failed but the file is in Drive. Leave it: an orphan in Drafts/ is
       // visible and recoverable, whereas deleting someone's upload is not.
       return NextResponse.json(
         { error: `Uploaded to Drive but not recorded: ${error.message}` },

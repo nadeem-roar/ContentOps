@@ -5,7 +5,8 @@ export function slugify(value: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 60);
+    .slice(0, 60)
+    .replace(/-+$/, '');
 }
 
 export function fileExtension(fileName: string, mimeType?: string | null): string {
@@ -26,35 +27,37 @@ export function fileExtension(fileName: string, mimeType?: string | null): strin
   return fromMime[mimeType ?? ''] ?? 'bin';
 }
 
-export interface DriveNameParts {
-  clientName: string;
-  campaignName: string | null;
-  channel: string;
-  format: string;
-  scheduledFor: string | null;
-  version: number;
-  originalFileName: string;
-  mimeType?: string | null;
-}
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
 
 /**
- * The one filename convention. Everything a person needs to identify a creative in a
- * Drive folder, in an order that sorts usefully:
- *   client_campaign_channel-format_2026-10-02_v3.png
+ * The item's folder path under its person's folder (spec Section 6):
+ *   <YYYY>/<MM Month>/<item-slug>/{Drafts,Final}
  *
- * Cards with no publish slot use "unscheduled" rather than today's date, so a filename
- * never implies a date that was never agreed.
+ * Dated by delivery, then publish, so a folder sits in the month the work is made. An
+ * item with neither goes under "Undated" rather than today's month, so the folder never
+ * implies a date nobody agreed.
  */
-export function driveFileName(parts: DriveNameParts): string {
-  const date = parts.scheduledFor ? parts.scheduledFor.slice(0, 10) : 'unscheduled';
+export function itemFolderPath(item: {
+  title: string;
+  delivery_due: string | null;
+  publish_at: string | null;
+}): string[] {
+  const slug = itemSlug(item.title);
+  const date = item.delivery_due ?? item.publish_at?.slice(0, 10) ?? null;
+  if (!date) return ['Undated', slug];
 
-  const segments = [
-    slugify(parts.clientName),
-    slugify(parts.campaignName || 'unassigned'),
-    `${slugify(parts.channel)}-${slugify(parts.format)}`,
-    date,
-    `v${parts.version}`,
-  ];
+  const [year, month] = date.split('-');
+  return [year, `${month} ${MONTHS[Number(month) - 1]}`, slug];
+}
 
-  return `${segments.join('_')}.${fileExtension(parts.originalFileName, parts.mimeType)}`;
+export function itemSlug(title: string): string {
+  return slugify(title) || 'untitled';
+}
+
+/** On creative approval the file is renamed to `<item-slug>_final.<ext>`. */
+export function finalFileName(title: string, originalFileName: string, mimeType?: string | null): string {
+  return `${itemSlug(title)}_final.${fileExtension(originalFileName, mimeType)}`;
 }

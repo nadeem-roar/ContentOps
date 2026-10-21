@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatDistanceToNow, parseISO } from 'date-fns';
 import { Check, CheckCheck } from 'lucide-react';
-import { markRead, postComment, resolveThread } from '@/app/actions/comments';
+import { markRead, postComment, resolveComment } from '@/app/actions/comments';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,20 +19,23 @@ export interface InboxRow {
     id: string;
     body: string;
     created_at: string;
-    resolved_at: string | null;
-    content_item_id: string;
+    resolved: boolean;
+    author_operator: boolean;
+    item_id: string;
     author: { id: string; full_name: string | null; avatar_url: string | null } | null;
-    content_item: {
-      id: string;
-      title: string;
-      channel: string;
-      client: { name: string; brand_color: string | null } | null;
-      campaign: { name: string } | null;
-    };
+    item: { id: string; title: string; channels: string[]; assignee_id: string | null };
   };
 }
 
-export function InboxList({ rows, filter }: { rows: InboxRow[]; filter: 'unread' | 'all' }) {
+export function InboxList({
+  rows,
+  filter,
+  me,
+}: {
+  rows: InboxRow[];
+  filter: 'unread' | 'all';
+  me: { id: string; isDirector: boolean };
+}) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
@@ -50,11 +53,7 @@ export function InboxList({ rows, filter }: { rows: InboxRow[]; filter: 'unread'
     if (!body) return;
 
     run(async () => {
-      await postComment({
-        contentItemId: row.comment.content_item_id,
-        body,
-        parentId: row.comment.id,
-      });
+      await postComment({ itemId: row.comment.item_id, body });
       await markRead([row.comment.id]);
       setDraft('');
       setReplyingTo(null);
@@ -107,7 +106,10 @@ export function InboxList({ rows, filter }: { rows: InboxRow[]; filter: 'unread'
       <ul className="space-y-2">
         {rows.map((row) => {
           const { comment } = row;
-          const item = comment.content_item;
+          const item = comment.item;
+          const authorName = comment.author_operator ? 'Claude' : (comment.author?.full_name ?? 'Someone');
+          // Creatives can only reply on their own items (RLS); don't offer what will fail.
+          const canReply = me.isDirector || item.assignee_id === me.id;
 
           return (
             <li
@@ -118,12 +120,10 @@ export function InboxList({ rows, filter }: { rows: InboxRow[]; filter: 'unread'
               )}
             >
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Avatar name={comment.author?.full_name} src={comment.author?.avatar_url} />
-                <span className="font-medium text-foreground">
-                  {comment.author?.full_name ?? 'Someone'}
-                </span>
+                <Avatar name={authorName} src={comment.author?.avatar_url} />
+                <span className="font-medium text-foreground">{authorName}</span>
                 <span>· {formatDistanceToNow(parseISO(comment.created_at))} ago</span>
-                {comment.resolved_at ? (
+                {comment.resolved ? (
                   <Badge variant="success" className="ml-1">
                     resolved
                   </Badge>
@@ -133,24 +133,14 @@ export function InboxList({ rows, filter }: { rows: InboxRow[]; filter: 'unread'
               <p className="mt-2 whitespace-pre-wrap text-sm">{comment.body}</p>
 
               <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
-                <Link href={`/board/${item.id}`} className="font-medium hover:underline">
+                <Link href={`/items/${item.id}`} className="font-medium hover:underline">
                   {item.title}
                 </Link>
-                {item.client ? (
-                  <Badge
-                    variant="outline"
-                    style={
-                      item.client.brand_color
-                        ? { borderColor: item.client.brand_color, color: item.client.brand_color }
-                        : undefined
-                    }
-                  >
-                    {item.client.name}
+                {item.channels.map((c) => (
+                  <Badge key={c} variant="secondary">
+                    {c}
                   </Badge>
-                ) : null}
-                {item.campaign ? (
-                  <span className="text-muted-foreground">{item.campaign.name}</span>
-                ) : null}
+                ))}
 
                 <div className="ml-auto flex items-center gap-1">
                   {!row.read_at ? (
@@ -164,16 +154,17 @@ export function InboxList({ rows, filter }: { rows: InboxRow[]; filter: 'unread'
                     </Button>
                   ) : null}
 
-                  {!comment.resolved_at ? (
+                  {!comment.resolved && canReply ? (
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => run(() => resolveThread(comment.id))}
+                      onClick={() => run(() => resolveComment(comment.id))}
                     >
                       Resolve
                     </Button>
                   ) : null}
 
+                  {canReply ? (
                   <Button
                     size="sm"
                     variant="outline"
@@ -184,6 +175,7 @@ export function InboxList({ rows, filter }: { rows: InboxRow[]; filter: 'unread'
                   >
                     Reply
                   </Button>
+                  ) : null}
                 </div>
               </div>
 

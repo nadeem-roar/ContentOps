@@ -1,13 +1,13 @@
 import { createClient } from '@/lib/supabase/server';
 import { Board } from '@/components/board/board';
-import type { BoardColumn } from '@/lib/types';
+import type { ItemCard, Pillar, Profile } from '@/lib/types';
 
-export const metadata = { title: 'Board · ContentOps' };
+export const metadata = { title: 'Board · Kurama' };
 
 export default async function BoardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ client?: string; campaign?: string; mine?: string }>;
+  searchParams: Promise<{ mine?: string; person?: string }>;
 }) {
   const filters = await searchParams;
   const supabase = await createClient();
@@ -16,30 +16,23 @@ export default async function BoardPage({
     data: { user },
   } = await supabase.auth.getUser();
 
-  let cardQuery = supabase.from('board_cards').select('*').order('position');
+  let itemQuery = supabase.from('item_cards').select('*').neq('status', 'cancelled').order('position');
+  if (filters.mine === '1' && user) itemQuery = itemQuery.eq('assignee_id', user.id);
+  if (filters.person) itemQuery = itemQuery.eq('assignee_id', filters.person);
 
-  if (filters.client) cardQuery = cardQuery.eq('client_slug', filters.client);
-  if (filters.campaign) cardQuery = cardQuery.eq('campaign_id', filters.campaign);
-  if (filters.mine === '1' && user) cardQuery = cardQuery.eq('assignee_id', user.id);
-
-  const [{ data: columns }, { data: cards }, { data: clients }, { data: campaigns }] =
-    await Promise.all([
-      supabase.from('board_columns').select('*').order('position'),
-      cardQuery,
-      supabase.from('clients').select('id, name, slug').eq('is_archived', false).order('name'),
-      supabase
-        .from('campaigns')
-        .select('id, name, client_id')
-        .neq('status', 'archived')
-        .order('name'),
-    ]);
+  const [{ data: items }, { data: profiles }, { data: pillars }, { data: me }] = await Promise.all([
+    itemQuery,
+    supabase.from('profiles').select('*').eq('active', true).order('full_name'),
+    supabase.from('pillars').select('*').eq('active', true).order('name'),
+    supabase.from('profiles').select('role').eq('id', user!.id).single(),
+  ]);
 
   return (
     <Board
-      columns={(columns ?? []) as BoardColumn[]}
-      cards={cards ?? []}
-      clients={clients ?? []}
-      campaigns={campaigns ?? []}
+      items={(items ?? []) as ItemCard[]}
+      people={(profiles ?? []) as Profile[]}
+      pillars={(pillars ?? []) as Pillar[]}
+      isDirector={me?.role === 'director'}
       activeFilters={filters}
     />
   );

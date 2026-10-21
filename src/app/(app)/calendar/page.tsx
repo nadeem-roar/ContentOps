@@ -1,7 +1,8 @@
 import { createClient } from '@/lib/supabase/server';
 import { CalendarGrid } from '@/components/calendar/calendar-grid';
+import type { ItemCard } from '@/lib/types';
 
-export const metadata = { title: 'Calendar · ContentOps' };
+export const metadata = { title: 'Calendar · Kurama' };
 
 /** Month bounds in UTC, padded so the grid's leading and trailing days are covered. */
 function monthRange(month: string | undefined) {
@@ -26,30 +27,36 @@ export default async function CalendarPage({
   const { month } = await searchParams;
   const { start, paddedStart, paddedEnd } = monthRange(month);
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  const [{ data: scheduled }, { data: unscheduled }] = await Promise.all([
+  const [{ data: scheduled }, { data: unscheduled }, { data: me }] = await Promise.all([
     supabase
-      .from('board_cards')
+      .from('item_cards')
       .select('*')
-      .not('scheduled_for', 'is', null)
-      .gte('scheduled_for', paddedStart.toISOString())
-      .lt('scheduled_for', paddedEnd.toISOString())
-      .order('scheduled_for'),
-    // Approved work with nowhere to go yet: the queue the scheduler works from.
+      .neq('status', 'cancelled')
+      .not('publish_at', 'is', null)
+      .gte('publish_at', paddedStart.toISOString())
+      .lt('publish_at', paddedEnd.toISOString())
+      .order('publish_at'),
+    // Planned work with no publish date yet.
     supabase
-      .from('board_cards')
+      .from('item_cards')
       .select('*')
-      .is('scheduled_for', null)
-      .not('approved_at', 'is', null)
-      .order('approved_at')
+      .is('publish_at', null)
+      .not('status', 'in', '(cancelled,live)')
+      .order('created_at')
       .limit(50),
+    supabase.from('profiles').select('role').eq('id', user!.id).single(),
   ]);
 
   return (
     <CalendarGrid
       monthStart={start.toISOString()}
-      scheduled={scheduled ?? []}
-      unscheduled={unscheduled ?? []}
+      scheduled={(scheduled ?? []) as ItemCard[]}
+      unscheduled={(unscheduled ?? []) as ItemCard[]}
+      canReschedule={me?.role === 'director'}
     />
   );
 }

@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { InboxList, type InboxRow } from '@/components/inbox-list';
 
-export const metadata = { title: 'Inbox · ContentOps' };
+export const metadata = { title: 'Inbox · Kurama' };
 
 export default async function InboxPage({
   searchParams,
@@ -18,13 +18,9 @@ export default async function InboxPage({
         read_at,
         reason,
         comment:comments!inner (
-          id, body, created_at, resolved_at, content_item_id,
+          id, body, created_at, resolved, author_operator, item_id,
           author:profiles!comments_author_id_fkey ( id, full_name, avatar_url ),
-          content_item:content_items!inner (
-            id, title, channel,
-            client:clients ( name, brand_color ),
-            campaign:campaigns ( name )
-          )
+          item:content_items!inner ( id, title, channels, assignee_id )
         )
       `,
     )
@@ -33,7 +29,14 @@ export default async function InboxPage({
 
   if (filter === 'unread') query = query.is('read_at', null);
 
-  const { data } = await query;
+  const [{ data }, { data: auth }] = await Promise.all([query, supabase.auth.getUser()]);
+  const { data: me } = await supabase.from('profiles').select('id, role').eq('id', auth.user!.id).single();
 
-  return <InboxList rows={(data ?? []) as unknown as InboxRow[]} filter={filter} />;
+  return (
+    <InboxList
+      rows={(data ?? []) as unknown as InboxRow[]}
+      filter={filter}
+      me={{ id: me?.id ?? '', isDirector: me?.role === 'director' }}
+    />
+  );
 }

@@ -1,8 +1,8 @@
 const REASONS: Record<string, string> = {
-  domain: 'That Google account is outside the company domain. Sign in with your work account.',
-  deactivated: 'This account has been deactivated. Ask an admin to reactivate it.',
+  not_allowed:
+    'That Google account isn’t on the Kurama allow-list. Sign in with your Creator Flow account, or ask Nads to add you.',
   missing_code: 'The sign-in link was incomplete. Try again.',
-  exchange_failed: 'We could not complete sign-in. Try again.',
+  exchange_failed: 'We couldn’t complete sign-in. Try again.',
 };
 
 export default async function AuthErrorPage({

@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'ContentOps',
-  description: 'Content planning through to execution, in one place.',
+  title: 'Kurama',
+  description: 'Creator Flow marketing: planned, prepared and approved in one place.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

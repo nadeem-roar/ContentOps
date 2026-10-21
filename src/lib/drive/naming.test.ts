@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { driveFileName, fileExtension, slugify } from './naming';
+import { fileExtension, finalFileName, itemFolderPath, slugify } from './naming';
 
 describe('slugify', () => {
   it('lowercases and hyphenates', () => {
-    expect(slugify('Acme Coffee Co.')).toBe('acme-coffee-co');
+    expect(slugify('Concierge Carousel: Nov')).toBe('concierge-carousel-nov');
   });
 
   it('collapses runs of punctuation and trims the edges', () => {
     expect(slugify('  ***Spring // Launch!!  ')).toBe('spring-launch');
   });
 
-  it('caps length so Drive names stay readable', () => {
+  it('caps length so Drive names stay readable, without a trailing hyphen', () => {
     expect(slugify('a'.repeat(200))).toHaveLength(60);
+    expect(slugify(`${'a'.repeat(59)} b`)).toBe('a'.repeat(59));
   });
 });
 
@@ -29,29 +30,23 @@ describe('fileExtension', () => {
   });
 });
 
-describe('driveFileName', () => {
-  const base = {
-    clientName: 'Acme Coffee Co.',
-    campaignName: 'Spring Launch',
-    channel: 'instagram',
-    format: 'carousel',
-    scheduledFor: '2026-10-02T09:30:00Z',
-    version: 3,
-    originalFileName: 'final-artwork.png',
-    mimeType: 'image/png',
-  };
-
-  it('builds the full convention', () => {
-    expect(driveFileName(base)).toBe(
-      'acme-coffee-co_spring-launch_instagram-carousel_2026-10-02_v3.png',
-    );
+describe('itemFolderPath', () => {
+  it('files by delivery month', () => {
+    expect(
+      itemFolderPath({ title: 'Audience creator reel', delivery_due: '2026-11-03', publish_at: null }),
+    ).toEqual(['2026', '11 November', 'audience-creator-reel']);
   });
 
-  it('marks unscheduled work rather than inventing a date', () => {
-    expect(driveFileName({ ...base, scheduledFor: null })).toContain('_unscheduled_v3.png');
+  it('falls back to the publish date, then to Undated', () => {
+    expect(
+      itemFolderPath({ title: 'X', delivery_due: null, publish_at: '2026-12-01T09:00:00+11:00' }),
+    ).toEqual(['2026', '12 December', 'x']);
+    expect(itemFolderPath({ title: 'X', delivery_due: null, publish_at: null })).toEqual(['Undated', 'x']);
   });
+});
 
-  it('files campaign-less cards under unassigned', () => {
-    expect(driveFileName({ ...base, campaignName: null })).toContain('_unassigned_');
+describe('finalFileName', () => {
+  it('is <item-slug>_final.<ext>', () => {
+    expect(finalFileName('Fresh Faces: 29 Oct', 'Artboard 3.PNG')).toBe('fresh-faces-29-oct_final.png');
   });
 });

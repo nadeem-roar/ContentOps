@@ -29,7 +29,15 @@ export async function GET(request: NextRequest) {
 
   // Re-checks the allow-list (it may have changed since this account was created) and
   // creates the profile for accounts that predate it. Null means "not allowed in".
-  const { data: profile } = await supabase.rpc('ensure_profile');
+  const { data: profile, error: profileError } = await supabase.rpc('ensure_profile');
+
+  // An error here is the database, not the person: most often Kurama's migrations haven't
+  // been applied. Saying "not on the allow-list" would send them chasing the wrong fix.
+  if (profileError) {
+    console.error('ensure_profile failed', profileError.code, profileError.message);
+    await supabase.auth.signOut();
+    return NextResponse.redirect(`${origin}/auth/error?reason=setup`);
+  }
 
   if (!profile?.id) {
     await supabase.auth.signOut();

@@ -10,11 +10,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   } = await supabase.auth.getUser();
   if (!user) redirect('/login');
 
-  const [{ data: profile }, { data: unread }, { data: waitingAsks }] = await Promise.all([
+  const [{ data: profile, error: profileError }, { data: unread }, { data: waitingAsks }] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).single(),
     supabase.rpc('my_unread_count'),
     supabase.rpc('my_waiting_asks'),
   ]);
+
+  // A failed query is the database (e.g. migrations not applied), not the person.
+  if (profileError && profileError.code !== 'PGRST116') redirect('/auth/error?reason=setup');
 
   // The callback checks the allow-list at sign-in; this catches someone deactivated since.
   if (!profile?.active) redirect('/auth/error?reason=not_allowed');

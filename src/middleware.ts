@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from 'next/server';
  *  signatures in @supabase/ssr leaves it uninferred under `strict`. */
 type CookieToSet = { name: string; value: string; options: CookieOptions };
 
-const PUBLIC_PATHS = ['/login', '/auth/callback', '/auth/error'];
+const PUBLIC_PATHS = ['/login', '/auth/callback', '/auth/error', '/auth/signout'];
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });

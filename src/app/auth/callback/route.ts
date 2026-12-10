@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   // The sign-up trigger refuses anyone off the allow-list, and Supabase reports that back
   // as an error on this redirect rather than a code.
   if (searchParams.get('error')) {
-    return NextResponse.redirect(`${origin}/auth/error?reason=not_allowed`);
+    return NextResponse.redirect(`${origin}/auth/signout?reason=not_allowed`);
   }
 
   if (!code) {

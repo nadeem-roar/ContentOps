@@ -12,3 +12,6 @@ next-env.d.ts
 *.tsbuildinfo
 supabase/.branches
 supabase/.temp
+
+# Real client and creator names: never commit
+supabase/import/

@@ -207,3 +207,88 @@ export async function uploadFile(params: {
       created.data.webViewLink ?? `https://drive.google.com/file/d/${created.data.id}/view`,
   };
 }
+
+/** Where a file or folder sits now: its first parent and its name. */
+export async function getParentAndName(fileId: string): Promise<{ parentId: string | null; name: string }> {
+  const drive = getDrive();
+  const res = await drive.files.get({ fileId, fields: 'parents, name', supportsAllDrives: true });
+  return { parentId: res.data.parents?.[0] ?? null, name: res.data.name ?? '' };
+}
+
+/**
+ * Moves a folder under a new parent and renames it, keeping everything inside. Used when
+ * an item is reassigned or rescheduled, so its Drafts/ and Final/ go with it rather than
+ * a second folder being started.
+ */
+export async function moveFolder(params: {
+  folderId: string;
+  fromParentId: string | null;
+  toParentId: string;
+  name: string;
+}): Promise<void> {
+  const drive = getDrive();
+  await drive.files.update({
+    fileId: params.folderId,
+    addParents: params.fromParentId === params.toParentId ? undefined : params.toParentId,
+    removeParents:
+      params.fromParentId && params.fromParentId !== params.toParentId ? params.fromParentId : undefined,
+    requestBody: { name: params.name },
+    fields: 'id',
+    supportsAllDrives: true,
+  });
+}
+
+export interface DriveFileInfo {
+  id: string;
+  name: string;
+  mimeType: string | null;
+  size: number | null;
+  webViewLink: string | null;
+  thumbnailLink: string | null;
+  parentId: string | null;
+  modifiedByEmail: string | null;
+}
+
+/**
+ * Every file (not folder) directly inside any of `parentIds`. Batched so the Drafts
+ * watcher checks dozens of items in a few calls and stays inside the cron's time limit.
+ */
+export async function listFilesIn(parentIds: string[]): Promise<DriveFileInfo[]> {
+  const drive = getDrive();
+  const out: DriveFileInfo[] = [];
+
+  for (let i = 0; i < parentIds.length; i += 40) {
+    const chunk = parentIds.slice(i, i + 40);
+    const parents = chunk.map((id) => `'${escapeForQuery(id)}' in parents`).join(' or ');
+    let pageToken: string | undefined;
+
+    do {
+      const res = await drive.files.list({
+        q: `(${parents}) and mimeType != '${FOLDER_MIME}' and trashed = false`,
+        fields:
+          'nextPageToken, files(id, name, mimeType, size, webViewLink, thumbnailLink, parents, lastModifyingUser(emailAddress))',
+        pageSize: 1000,
+        pageToken,
+        supportsAllDrives: true,
+        includeItemsFromAllDrives: true,
+      });
+
+      for (const f of res.data.files ?? []) {
+        if (!f.id) continue;
+        out.push({
+          id: f.id,
+          name: f.name ?? 'Untitled',
+          mimeType: f.mimeType ?? null,
+          size: f.size ? Number(f.size) : null,
+          webViewLink: f.webViewLink ?? null,
+          thumbnailLink: f.thumbnailLink ?? null,
+          parentId: f.parents?.find((p) => chunk.includes(p)) ?? f.parents?.[0] ?? null,
+          modifiedByEmail: f.lastModifyingUser?.emailAddress?.toLowerCase() ?? null,
+        });
+      }
+      pageToken = res.data.nextPageToken ?? undefined;
+    } while (pageToken);
+  }
+
+  return out;
+}

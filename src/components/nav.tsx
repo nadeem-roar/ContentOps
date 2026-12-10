@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { CalendarDays, Inbox, LayoutGrid, LogOut, Sparkles } from 'lucide-react';
+import { CalendarDays, ClipboardList, Inbox, LayoutGrid, LogOut, Settings, Sparkles } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { AskBox } from '@/components/ask/ask-box';
 import { Avatar } from '@/components/ui/avatar';
@@ -11,10 +11,12 @@ import { cn } from '@/lib/utils';
 import type { Profile } from '@/lib/types';
 
 const LINKS = [
+  { href: '/my-work', label: 'My Work', icon: ClipboardList },
   { href: '/board', label: 'Board', icon: LayoutGrid },
   { href: '/calendar', label: 'Calendar', icon: CalendarDays },
   { href: '/inbox', label: 'Inbox', icon: Inbox },
   { href: '/ask', label: 'Ask', icon: Sparkles, directorOnly: true },
+  { href: '/settings', label: 'Settings', icon: Settings, directorOnly: true },
 ] as const;
 
 export function Nav({
@@ -44,7 +46,7 @@ export function Nav({
   return (
     <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
       <div className="flex h-14 items-center gap-6 px-4">
-        <Link href="/board" className="text-sm font-semibold tracking-tight">
+        <Link href="/" className="text-sm font-semibold tracking-tight">
           Kurama
         </Link>
 

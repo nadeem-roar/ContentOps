@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { ensureFolderPath, ensureItemSubfolders } from './client';
+import { ensureFolderPath, ensureItemSubfolders, getParentAndName, moveFolder } from './client';
 import { itemFolderPath } from './naming';
 
 export interface DriveSettings {
@@ -30,8 +30,11 @@ export interface ItemFolders {
  * The person is the assignee. Unassigned work (newsletters the Operator builds) goes under
  * the Claude folder, falling back to the Creative Team root if that is not set yet.
  *
+ * If the item already has a folder somewhere else (it was reassigned, rescheduled or
+ * renamed), that folder is moved and renamed, so its files go with it.
+ *
  * Takes the service-role client: a creative uploading cannot write content_items, but the
- * folder id still has to be remembered on the item.
+ * folder ids still have to be remembered on the item.
  */
 export async function ensureItemFolders(admin: SupabaseClient, itemId: string): Promise<ItemFolders> {
   const { data: item, error } = await admin
@@ -44,14 +47,34 @@ export async function ensureItemFolders(admin: SupabaseClient, itemId: string): 
 
   const settings = await getDriveSettings(admin);
   const assignee = item.assignee as unknown as { drive_folder_id: string | null } | null;
-  const parent = assignee?.drive_folder_id ?? settings.claude_folder_id ?? settings.root_folder_id;
+  const root = assignee?.drive_folder_id ?? settings.claude_folder_id ?? settings.root_folder_id;
 
-  const itemFolderId = await ensureFolderPath(parent, itemFolderPath(item));
+  const path = itemFolderPath(item);
+  const slug = path[path.length - 1];
+  const parentId = await ensureFolderPath(root, path.slice(0, -1));
+
+  let itemFolderId: string;
+  if (item.drive_folder_id) {
+    const current = await getParentAndName(item.drive_folder_id).catch(() => null);
+    if (current) {
+      if (current.parentId !== parentId || current.name !== slug) {
+        await moveFolder({ folderId: item.drive_folder_id, fromParentId: current.parentId, toParentId: parentId, name: slug });
+      }
+      itemFolderId = item.drive_folder_id;
+    } else {
+      // The folder was deleted in Drive: start a fresh one.
+      itemFolderId = await ensureFolderPath(parentId, [slug]);
+    }
+  } else {
+    itemFolderId = await ensureFolderPath(parentId, [slug]);
+  }
+
   const { draftsFolderId, finalFolderId } = await ensureItemSubfolders(itemFolderId);
 
-  if (item.drive_folder_id !== itemFolderId) {
-    await admin.from('content_items').update({ drive_folder_id: itemFolderId }).eq('id', itemId);
-  }
+  await admin
+    .from('content_items')
+    .update({ drive_folder_id: itemFolderId, drafts_folder_id: draftsFolderId, drive_sync_needed: false })
+    .eq('id', itemId);
 
   return { itemFolderId, draftsFolderId, finalFolderId };
 }

@@ -93,6 +93,22 @@ export function AssetPanel({
                 {asset.is_final ? ' final' : ''}
               </Badge>
 
+              {asset.drive_file_id && (asset.mime ?? '').match(/^(image|video)\//) ? (
+                // Drive's own thumbnail endpoint: it shows for anyone signed in to Google with
+                // access to the file, and quietly disappears for anyone else.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={`https://drive.google.com/thumbnail?id=${encodeURIComponent(asset.drive_file_id)}&sz=w160`}
+                  alt=""
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className="h-10 w-10 rounded border object-cover"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                />
+              ) : null}
+
               <span className="truncate font-medium">{asset.file_name}</span>
 
               <span className="text-xs text-muted-foreground">

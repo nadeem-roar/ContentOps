@@ -16,6 +16,7 @@ Any stage → Blocked (reason) | Cancelled
 - **Two roles.** `director` (Nads) does everything and is the only one who can approve. `creative` (Ayesha, Achintha, Janith) reads the whole plan and, on their own items, uploads and comments.
 - **Approvals are the only way out of Your review.** A trigger on `approvals` refuses anyone who isn't an active director, sets `decided_by` itself, and moves the item. Nothing else can change the status of an item in Your review: not the Board, not the service role, not the Operator.
 - **The Operator** is Claude in Nads's account. It reaches the database through the Supabase connector and calls only the `op_*` functions in `supabase/migrations/0005_operator.sql`. It has no `auth.uid()`, so it can never approve. Signed-in users can't call `op_*` at all.
+- **The Ask box** (Nads only) is the Ask Claude button in the nav, or ⌘K / Ctrl+K on any screen. Each request becomes an `operator_tasks` row that Claude claims on its next pass and answers in the thread at `/ask/<id>`. On an item page the request is linked to that item. If Nads replies to a finished request (including one where Claude asked him something), it goes back in Claude's queue automatically. The Ask tab badge counts requests waiting on his answer.
 - **Files live in Google Drive only.** Item folders are `<person folder>/<YYYY>/<MM Month>/<item-slug>/{Drafts,Final}`. Uploads go to `Drafts/`, and an upload on an item in production sends it to Your review. On creative approval, the filing cron moves the file to `Final/` as `<item-slug>_final.<ext>`. Supabase holds Drive ids and metadata, never bytes.
 - **The app never calls AI models**, Klaviyo, Postiz, CreatorFlow or Meta. It holds Supabase, Google Drive and (from step 2) Slack bot credentials only.
 - **Dates are Sydney dates.** The server clock is UTC, so "today", due dates and publish times go through `src/lib/dates.ts` with an explicit zone.
@@ -41,6 +42,7 @@ Apply `supabase/migrations/` in order (`npx supabase db push` on a linked projec
 | `0005_operator.sql` | `op_*` functions, locked away from app users |
 | `0006_config.sql` | Allow-list, Drive folder ids, Slack channel, pillars, reminder rules |
 | `0007_views.sql` | `item_cards` read model |
+| `0008_ask.sql` | Ask box: Nads-only threads; a reply on a finished ask re-queues it for Claude |
 
 Enable Google as an auth provider and set the redirect URL to `https://YOUR_APP/auth/callback`.
 
@@ -109,8 +111,8 @@ Cron routes skip the auth middleware and accept `x-roar-cron-secret: $ROAR_CRON_
 ```
 src/
   app/
-    (app)/          board, calendar, inbox, items/[itemId]: everything behind sign-in
-    actions/        server actions: board moves, approvals, comments
+    (app)/          board, calendar, inbox, ask, items/[itemId]: everything behind sign-in
+    actions/        server actions: board moves, approvals, comments, ask
     api/            upload (streams to Drive), cron/file-creatives, health
     auth/           Google sign-in callback (allow-list check)
   components/       board, calendar, item page pieces, UI primitives

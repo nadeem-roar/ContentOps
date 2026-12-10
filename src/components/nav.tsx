@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { CalendarDays, Inbox, LayoutGrid, LogOut } from 'lucide-react';
+import { CalendarDays, Inbox, LayoutGrid, LogOut, Sparkles } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { AskBox } from '@/components/ask/ask-box';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -13,10 +14,25 @@ const LINKS = [
   { href: '/board', label: 'Board', icon: LayoutGrid },
   { href: '/calendar', label: 'Calendar', icon: CalendarDays },
   { href: '/inbox', label: 'Inbox', icon: Inbox },
+  { href: '/ask', label: 'Ask', icon: Sparkles, directorOnly: true },
 ] as const;
 
-export function Nav({ profile, unreadCount }: { profile: Profile; unreadCount: number }) {
+export function Nav({
+  profile,
+  unreadCount,
+  waitingAsks,
+}: {
+  profile: Profile;
+  unreadCount: number;
+  waitingAsks: number;
+}) {
   const pathname = usePathname();
+  const isDirector = profile.role === 'director';
+  const links = LINKS.filter((link) => !('directorOnly' in link) || isDirector);
+  const badges: Record<string, { count: number; label: string }> = {
+    '/inbox': { count: unreadCount, label: 'unread' },
+    '/ask': { count: waitingAsks, label: 'waiting on you' },
+  };
   const router = useRouter();
 
   async function signOut() {
@@ -33,8 +49,9 @@ export function Nav({ profile, unreadCount }: { profile: Profile; unreadCount: n
         </Link>
 
         <nav className="flex items-center gap-1 overflow-x-auto">
-          {LINKS.map(({ href, label, icon: Icon }) => {
+          {links.map(({ href, label, icon: Icon }) => {
             const active = pathname.startsWith(href);
+            const badge = badges[href];
             return (
               <Link
                 key={href}
@@ -48,12 +65,12 @@ export function Nav({ profile, unreadCount }: { profile: Profile; unreadCount: n
               >
                 <Icon className="h-4 w-4" aria-hidden />
                 <span className="hidden sm:inline">{label}</span>
-                {href === '/inbox' && unreadCount > 0 ? (
+                {badge && badge.count > 0 ? (
                   <span
                     className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground"
-                    aria-label={`${unreadCount} unread`}
+                    aria-label={`${badge.count} ${badge.label}`}
                   >
-                    {unreadCount > 99 ? '99+' : unreadCount}
+                    {badge.count > 99 ? '99+' : badge.count}
                   </span>
                 ) : null}
               </Link>
@@ -62,6 +79,7 @@ export function Nav({ profile, unreadCount }: { profile: Profile; unreadCount: n
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
+          {isDirector ? <AskBox /> : null}
           <div className="flex items-center gap-2">
             <Avatar name={profile.full_name ?? profile.email} src={profile.avatar_url} />
             <span className="hidden text-sm text-muted-foreground sm:inline">

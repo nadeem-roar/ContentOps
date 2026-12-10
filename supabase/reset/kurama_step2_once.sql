@@ -2,7 +2,6 @@
 -- Paste the whole file and click Run. It adds Drive sync, reminders, recurring items and the import.
 begin;
 
--- ===================================================== 0009_drive_sync
 -- Kurama :: keeping item folders in step with the plan (spec Section 6).
 --
 -- An item's Drive folder is <person folder>/<YYYY>/<MM Month>/<item-slug>. When any input
@@ -36,7 +35,7 @@ create trigger content_items_flag_drive_sync
   before update on content_items
   for each row execute function flag_drive_sync();
 
--- ===================================================== 0010_reminders
+
 -- Kurama :: reminders (spec Section 7, Appendix B). Sent by the app, no AI.
 --
 -- Everything that decides WHO gets WHAT and WHEN lives here, so it can be tested. The
@@ -301,7 +300,7 @@ begin
 end;
 $$;
 
--- ===================================================== 0011_recurring
+
 -- Kurama :: recurring items (spec Section 10.2), e.g. Fresh Creator Faces every Wednesday.
 --
 -- Each recurring item becomes one Planned content item per occurrence, created up to four
@@ -401,7 +400,7 @@ begin
 end;
 $$;
 
--- ===================================================== 0012_import
+
 -- Kurama :: the one-off import from "CF Content Calendar 2026" (spec Section 10.1).
 --
 -- Reading the sheet is messy (header rows differ per tab, "Column 7" is the assignee on
@@ -513,7 +512,11 @@ begin
       from pillars p
       where p.active and nullif(btrim(r ->> 'pillar'), '') is not null
         and strpos(lower(r ->> 'pillar'), lower(p.name)) > 0
-      order by length(p.name) desc, p.sub_type nulls first
+      -- Longest name first; among same-named pillars (Promo campaigns: BFCM, Holiday-based...)
+      -- the one whose sub-type the text also mentions.
+      order by length(p.name) desc,
+               (p.sub_type is not null and strpos(lower(r ->> 'pillar'), lower(p.sub_type)) > 0) desc,
+               p.sub_type nulls first
       limit 1;
 
       if pillar is null and nullif(btrim(r ->> 'pillar'), '') is not null then
@@ -549,6 +552,7 @@ begin
         when status_raw in ('', 'not started', 'planned', 'to do', 'todo') then 'planned'
         when status_raw in ('in-progress', 'in progress', 'on revisions', 'revisions', 'in production') then 'in_production'
         when status_raw in ('done', 'published', 'posted', 'live') then 'live'
+        when status_raw in ('paused', 'on hold', 'blocked') then 'blocked'
         when status_raw in ('cancelled', 'canceled') then 'cancelled'
         else null
       end;
@@ -572,7 +576,7 @@ begin
       caption   := nullif(btrim(r ->> 'caption'), '');
 
       insert into content_items
-        (title, pillar_id, format, channels, publish_at, delivery_due, assignee_id, status,
+        (title, pillar_id, format, channels, publish_at, delivery_due, assignee_id, status, blocked_reason,
          brief, approved_copy, approved_meta, links, source_sheet_ref)
       values (
         btrim(r ->> 'title'),
@@ -583,6 +587,7 @@ begin
         due,
         person,
         st,
+        case when st = 'blocked' then 'Paused in the content calendar' end,
         -- Live work keeps its copy as the approved copy; anything still to make carries
         -- the sheet's copy into the brief, for the Operator to draft from.
         case when st = 'live' then null
@@ -599,7 +604,7 @@ begin
         title = excluded.title, pillar_id = excluded.pillar_id, format = excluded.format,
         channels = excluded.channels, publish_at = excluded.publish_at,
         delivery_due = excluded.delivery_due, assignee_id = excluded.assignee_id,
-        status = excluded.status, brief = excluded.brief, approved_copy = excluded.approved_copy,
+        status = excluded.status, blocked_reason = excluded.blocked_reason, brief = excluded.brief, approved_copy = excluded.approved_copy,
         approved_meta = excluded.approved_meta, links = excluded.links,
         source_sheet_ref = excluded.source_sheet_ref
       where content_items.status = 'planned'
@@ -667,6 +672,7 @@ begin
   end if;
 end;
 $$;
+
 
 commit;
 

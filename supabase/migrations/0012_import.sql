@@ -109,7 +109,11 @@ begin
       from pillars p
       where p.active and nullif(btrim(r ->> 'pillar'), '') is not null
         and strpos(lower(r ->> 'pillar'), lower(p.name)) > 0
-      order by length(p.name) desc, p.sub_type nulls first
+      -- Longest name first; among same-named pillars (Promo campaigns: BFCM, Holiday-based...)
+      -- the one whose sub-type the text also mentions.
+      order by length(p.name) desc,
+               (p.sub_type is not null and strpos(lower(r ->> 'pillar'), lower(p.sub_type)) > 0) desc,
+               p.sub_type nulls first
       limit 1;
 
       if pillar is null and nullif(btrim(r ->> 'pillar'), '') is not null then
@@ -145,6 +149,7 @@ begin
         when status_raw in ('', 'not started', 'planned', 'to do', 'todo') then 'planned'
         when status_raw in ('in-progress', 'in progress', 'on revisions', 'revisions', 'in production') then 'in_production'
         when status_raw in ('done', 'published', 'posted', 'live') then 'live'
+        when status_raw in ('paused', 'on hold', 'blocked') then 'blocked'
         when status_raw in ('cancelled', 'canceled') then 'cancelled'
         else null
       end;
@@ -168,7 +173,7 @@ begin
       caption   := nullif(btrim(r ->> 'caption'), '');
 
       insert into content_items
-        (title, pillar_id, format, channels, publish_at, delivery_due, assignee_id, status,
+        (title, pillar_id, format, channels, publish_at, delivery_due, assignee_id, status, blocked_reason,
          brief, approved_copy, approved_meta, links, source_sheet_ref)
       values (
         btrim(r ->> 'title'),
@@ -179,6 +184,7 @@ begin
         due,
         person,
         st,
+        case when st = 'blocked' then 'Paused in the content calendar' end,
         -- Live work keeps its copy as the approved copy; anything still to make carries
         -- the sheet's copy into the brief, for the Operator to draft from.
         case when st = 'live' then null
@@ -195,7 +201,7 @@ begin
         title = excluded.title, pillar_id = excluded.pillar_id, format = excluded.format,
         channels = excluded.channels, publish_at = excluded.publish_at,
         delivery_due = excluded.delivery_due, assignee_id = excluded.assignee_id,
-        status = excluded.status, brief = excluded.brief, approved_copy = excluded.approved_copy,
+        status = excluded.status, blocked_reason = excluded.blocked_reason, brief = excluded.brief, approved_copy = excluded.approved_copy,
         approved_meta = excluded.approved_meta, links = excluded.links,
         source_sheet_ref = excluded.source_sheet_ref
       where content_items.status = 'planned'

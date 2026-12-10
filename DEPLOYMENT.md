@@ -59,12 +59,14 @@ Sign-in breaks if any of these is removed.
 
 ## Scheduled jobs
 
-Both registered and verified returning 200.
+Verified returning 200 on 10 Dec 2026.
 
 | Job | Path | Schedule | Id |
 | --- | --- | --- | --- |
 | File approved creatives | `/api/cron/file-creatives` | `*/5 * * * *` | `ec66702e-9458-49cc-ba40-771d69c1f64b` |
-| Publish scheduler | `/api/cron/scheduler` | `*/10 * * * *` | `0d21d16a-19ea-403e-91c8-5faf824f6116` |
+
+The ContentOps "Publish scheduler" (`/api/cron/scheduler`, `0d21d16a…`) was deleted on
+10 Dec 2026: Kurama removed that route, and Nads schedules and publishes himself.
 
 **Redeploy after creating or changing a job.** Roar injects `ROAR_CRON_SECRET` into the
 container at deploy time, so a job created after the last deploy authenticates against a
@@ -77,15 +79,16 @@ reliable check. Run a job and read the HTTP status instead.
 
 ## Still to do
 
-1. **End-to-end test**: client → campaign → card → upload → drag to Approved, then confirm
-   the file lands in `ContentOps Creatives/<Client>/<Campaign>/Final/` renamed to the
-   convention.
-2. **Delete the unused Supabase project** `tzcyzuxoxjbvkaleksny` (Sydney). Empty, replaced
+1. **End-to-end test** (spec Section 11, step 3): an item is drafted, approved, a creative
+   is uploaded and approved, and the file lands in
+   `<person folder>/<YYYY>/<MM Month>/<item-slug>/Final/` as `<item-slug>_final.<ext>`.
+2. **Repair migration history.** The live database was set up on 10 Dec 2026 by running
+   `supabase/reset/kurama_setup_once.sql` in the SQL Editor, so `supabase_migrations` is
+   empty. Mark 0001–0008 as applied (`supabase migration repair`) before any `db push`.
+3. **Delete the unused Supabase project** `tzcyzuxoxjbvkaleksny` (Sydney). Empty, replaced
    by the Singapore one.
 
 ## Open questions
 
 - GitHub and Supabase both sit in personally-named accounts rather than company orgs. Roar
   is the only company-owned piece. Worth moving before this holds much real client data.
-- The publish scheduler advances the board to Published; it does not post to any platform.
-  Wiring a real publisher means adding one action type to the automation engine.

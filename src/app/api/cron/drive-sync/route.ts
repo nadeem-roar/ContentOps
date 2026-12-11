@@ -27,7 +27,10 @@ export async function POST(request: NextRequest) {
       drafts,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Drive sync failed';
+    // PostgrestError is a plain object, not an Error: keep its message too.
+    const message =
+      err instanceof Error ? err.message : typeof err === 'object' && err && 'message' in err ? String((err as { message: unknown }).message) : String(err);
+    console.error(`[cron ${request.nextUrl.pathname}]`, message, err);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

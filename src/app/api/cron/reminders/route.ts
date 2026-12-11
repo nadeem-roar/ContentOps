@@ -26,7 +26,10 @@ export async function POST(request: NextRequest) {
     const sent = await sendPendingReminders(admin);
     return NextResponse.json({ recurringCreated: created ?? 0, queued: queued ?? 0, ...sent });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Reminders run failed';
+    // PostgrestError is a plain object, not an Error: keep its message too.
+    const message =
+      err instanceof Error ? err.message : typeof err === 'object' && err && 'message' in err ? String((err as { message: unknown }).message) : String(err);
+    console.error(`[cron ${request.nextUrl.pathname}]`, message, err);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
